@@ -34,7 +34,7 @@ unidecode = "^1.4.0"
 python-magic = "^0.4.27"
 inspire-utils = "^3.0.70"
 requests = "^2.32.3"
-pypdf = "^6.19.0"
+pypdf = ">=6.19,<8.0"
 
 
 [tool.poetry.group.dev.dependencies]
