@@ -30,15 +30,15 @@ from a raw string.
 import os
 from tempfile import mkstemp
 
-import magic
 import requests
 from inspire_utils.dedupers import dedupe_list
 
 from refextract.references.engine import (
     get_kbs,
-    get_plaintext_document_body,
     parse_reference_line,
     parse_references,
+    prepared_document,
+    read_document_body,
 )
 from refextract.references.errors import FullTextNotAvailableError
 from refextract.references.find import (
@@ -131,11 +131,18 @@ def extract_references_from_file(
     if not os.path.isfile(path):
         raise FullTextNotAvailableError("File not found: '{0}'".format(path))
 
-    docbody = get_plaintext_document_body(path)
-    reflines, dummy, dummy = extract_references_from_fulltext(docbody)
-    if not reflines:
-        docbody = get_plaintext_document_body(path, keep_layout=True)
+    with prepared_document(path) as (filename, mime_type):
+        docbody = read_document_body(filename, mime_type)
         reflines, dummy, dummy = extract_references_from_fulltext(docbody)
+        if not reflines:
+            docbody = read_document_body(filename, mime_type, keep_layout=True)
+            reflines, dummy, dummy = extract_references_from_fulltext(docbody)
+
+        extracted_texkeys_urls = (
+            extract_texkeys_and_urls_from_pdf(filename)
+            if mime_type == "application/pdf"
+            else None
+        )
 
     parsed_refs, stats = parse_references(
         reflines,
@@ -145,21 +152,19 @@ def extract_references_from_file(
         override_kbs_files=override_kbs_files,
     )
 
-    if magic.from_file(path, mime=True) == "application/pdf":
-        extracted_texkeys_urls = extract_texkeys_and_urls_from_pdf(path)
-        if len(extracted_texkeys_urls) == len(parsed_refs):
-            parsed_refs_updated = []
-            for ref, ref_texkey_urls in zip(
-                parsed_refs, extracted_texkeys_urls, strict=False
-            ):
-                update_reference_with_urls(ref, ref_texkey_urls.get("urls", []))
-                if ref.get("url"):
-                    ref["url"] = dedupe_list(ref["url"])
-                parsed_refs_updated.append(
-                    dict(ref, texkey=[ref_texkey_urls["texkey"]])
-                )
+    if extracted_texkeys_urls is not None and len(extracted_texkeys_urls) == len(
+        parsed_refs
+    ):
+        parsed_refs_updated = []
+        for ref, ref_texkey_urls in zip(
+            parsed_refs, extracted_texkeys_urls, strict=False
+        ):
+            update_reference_with_urls(ref, ref_texkey_urls.get("urls", []))
+            if ref.get("url"):
+                ref["url"] = dedupe_list(ref["url"])
+            parsed_refs_updated.append(dict(ref, texkey=[ref_texkey_urls["texkey"]]))
 
-            return parsed_refs_updated
+        return parsed_refs_updated
     return parsed_refs
 
 

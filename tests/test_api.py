@@ -20,6 +20,8 @@
 # granted to it by virtue of its status as an Intergovernmental Organization
 # or submit itself to any jurisdiction.
 
+from pathlib import Path
+
 import pytest
 import responses
 
@@ -134,6 +136,19 @@ def test_extract_references_from_file(pdf_files):
     assert len(r) == 36
     with pytest.raises(FullTextNotAvailableError):
         extract_references_from_file(pdf + "error")
+
+
+def test_extract_references_preserves_wrapped_pdf(tmp_path, pdf_files):
+    path = tmp_path / "wrapped.pdf"
+    pdf = Path(pdf_files["1503.07589v1.pdf"]).read_bytes()
+    original = b"leading data\n" + pdf + b"\ntrailing data"
+    path.write_bytes(original)
+
+    references = extract_references_from_file(str(path))
+    assert path.read_bytes() == original
+    assert len(references) == 36
+    assert "texkey" in references[0]
+    assert "url" in references[0]
 
 
 def test_extract_references_from_file_dois_as_pdfs_annotations(pdf_files):
