@@ -357,6 +357,31 @@ def test_doi_4_digit():
     assert references == expected
 
 
+@pytest.mark.parametrize(
+    ("text", "doi"),
+    [
+        ("10.1088%2F1748-0221%2f10%2F05%2fP05007", "10.1088/1748-0221/10/05/P05007"),
+        (
+            "10.1002/1520-6750(199202)39:1<1::aid-nav3220390102>3.0.co;2-#",
+            "10.1002/1520-6750(199202)39:1<1::aid-nav3220390102>3.0.co;2-#",
+        ),
+        ("https://doi.org/10.1002/em.v14:16%2B", "10.1002/em.v14:16+"),
+        ("https://doi.org/10.1002/em.v14:16+", "10.1002/em.v14:16+"),
+        (
+            "https://doi.org/10.1002/(SICI)1521-3951(199911)216:1"
+            "%3C135::AID-PSSB135%3E3.0.CO;2-%23",
+            "10.1002/(SICI)1521-3951(199911)216:1<135::AID-PSSB135>3.0.CO;2-#",
+        ),
+    ],
+)
+def test_doi_suffix_in_citation(text, doi):
+    ref_line = f"[1] {text}."
+    references, _ = get_references(ref_line)
+    assert references == [
+        {"linemarker": ["1"], "raw_ref": [ref_line], "doi": [f"doi:{doi}"]}
+    ]
+
+
 def test_doi_5_digit_multi():
     ref_line = (
         '38 R. Aaij et al. (LHCb Collaboration), "Measurement of charged '
