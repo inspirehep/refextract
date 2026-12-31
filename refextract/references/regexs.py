@@ -821,13 +821,17 @@ re_numeration_yr_vol_page = re.compile(
 re_doi = re.compile(
     r"""
     ((\(?[Dd][Oo][Ii](\s)*\)?:?(\s)*)  # 'doi:' or 'doi' or '(doi)'(upper or lower case)
-    |(https?://(dx\.)?doi\.org\/))?    # or 'http://(dx.)doi.org/'
+    |(?P<resolver>https?://(dx\.)?doi\.org/))?
     (?P<doi>10\.                       # 10.                       (mandatory for DOI's)
     \d{3,7}                            # [0-9] x 3-7
     (\.\w+)*                           # subdivisions separated by . (optional)
     (/|%2f)                            # / (possibly urlencoded)
-    [\w\-_:;\(\)/\.<>]+                # any character
-    [\w\-_:;\(\)/<>])                  # any character excluding a full stop
+    (?:
+        # A literal hash starts a fragment only in a resolver URL.
+        (?(resolver)(?!\#)) [\w\-:;()/.<>+#]
+        | %(?:2[1-9a-f]|[3-6][0-9a-f]|7[0-9a-e])  # ASCII 0x21 through 0x7e
+    ){2,}
+    (?<!\.))                           # leave sentence punctuation outside
     """,
     re.VERBOSE + re.IGNORECASE,
 )

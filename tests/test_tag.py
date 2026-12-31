@@ -23,9 +23,17 @@
 from refextract.references.tag import (
     find_numeration,
     find_numeration_more,
+    identify_and_tag_DOI,
     identify_ibids,
     tag_arxiv,
 )
+
+
+def test_doi_resolver_boundaries():
+    line = "https://doi.org/10.1234/a%252Fb%23#section and doi:10.1234/abc%20next"
+    tagged, dois = identify_and_tag_DOI(line)
+    assert dois == ["10.1234/a%2Fb#", "10.1234/abc"]
+    assert tagged == "<cds.DOI />#section and <cds.DOI />%20next"
 
 
 def test_vol_page_year():
