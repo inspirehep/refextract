@@ -20,6 +20,8 @@
 # granted to it by virtue of its status as an Intergovernmental Organization
 # or submit itself to any jurisdiction.
 
+from pathlib import Path
+
 import pytest
 
 from refextract.references.engine import (
@@ -575,9 +577,24 @@ def test_reference_split_handles_semicolon():
 
 def test_clean_pdf_before_run(tmp_path, pdf_files):
     tmp_file_path = tmp_path / "packed.pdf"
-    pdf = pdf_files["packed_pdf.pdf"]
-    with open(pdf, "rb") as input, open(tmp_file_path, "wb") as tmp_out:
-        tmp_out.write(input.read())
+    original = Path(pdf_files["packed_pdf.pdf"]).read_bytes()
+    tmp_file_path.write_bytes(original)
 
     text = get_plaintext_document_body(tmp_file_path.as_posix())
-    assert text == ["Test\n", "\x0c"]
+    assert tmp_file_path.read_bytes() == original
+    # Poppler versions differ on the line ending before the page break.
+    assert "".join(text) in ("Test\n\x0c", "Test\r\n\x0c", "Test\x0c")
+
+
+def test_read_only_pdf(tmp_path, pdf_files):
+    path = tmp_path / "readonly.pdf"
+    original = Path(pdf_files["packed_pdf.pdf"]).read_bytes().rsplit(b"%%EOF", 1)[0]
+    original += b"%%EOF\n"
+    path.write_bytes(original)
+    path.chmod(0o444)
+    try:
+        text = get_plaintext_document_body(str(path))
+        assert text[0].strip() == "Test"
+        assert path.read_bytes() == original
+    finally:
+        path.chmod(0o644)

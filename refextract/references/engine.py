@@ -25,7 +25,11 @@
 import logging
 import mmap
 import re
+from contextlib import ExitStack, contextmanager
 from datetime import datetime
+from os import fsdecode
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import magic
 
@@ -1441,30 +1445,36 @@ def remove_leading_garbage_lines_from_reference_section(ref_sectn):
 # Tasks related to conversion of full-text to plain-text:
 
 
-def clean_pdf_file(filename):
-    """
-    strip leading and/or trailing junk from a PDF file
-    """
-    with (
-        open(filename, "r+b") as file,
-        mmap.mmap(file.fileno(), 0, access=mmap.ACCESS_WRITE) as mmfile,
-    ):
-        start = mmfile.find(b"%PDF-")
-        if start == -1:
-            # no PDF marker found
-            LOGGER.debug("not a PDF file")
-            return
-        end = mmfile.rfind(b"%%EOF")
-        offset = len(b"%%EOF")
-        if start > 0:
-            LOGGER.debug("moving and truncating")
-            mmfile.move(0, start, end + offset - start)
-            mmfile.resize(end + offset - start)
-            mmfile.flush()
-        elif end > 0 and end + offset != mmfile.size():
-            LOGGER.debug("truncating only")
-            mmfile.resize(end + offset - start)
-            mmfile.flush()
+def _document_path(filename, stack):
+    """Keep ordinary documents in place and unwrap PDFs into a temporary file."""
+    with open(filename, "rb") as source:
+        if not source.peek(1):
+            return filename
+        with mmap.mmap(source.fileno(), 0, access=mmap.ACCESS_READ) as data:
+            start = data.find(b"%PDF-")
+            if start < 0:
+                return filename
+            end = data.rfind(b"%%EOF")
+            if end < start:
+                return filename
+            end += len(b"%%EOF")
+            # A final line ending is normal and needs no copy.
+            if start == 0 and len(data) - end <= 2 and not data[end:].strip():
+                return filename
+
+            folder = stack.enter_context(TemporaryDirectory())
+            cleaned = Path(folder) / "document.pdf"
+            with memoryview(data)[start:end] as content:
+                cleaned.write_bytes(content)
+            return str(cleaned)
+
+
+@contextmanager
+def prepared_document(filename):
+    """Share one input across text, layout and annotation extraction."""
+    with ExitStack() as stack:
+        path = _document_path(fsdecode(filename), stack)
+        yield path, magic.from_file(path, mime=True)
 
 
 def get_plaintext_document_body(fpath, keep_layout=False):
@@ -1478,19 +1488,18 @@ def get_plaintext_document_body(fpath, keep_layout=False):
     @param fpath: (string) - the path to the fulltext file
     @return: (list) of strings - each string being a line in the document.
     """
-    textbody = []
-    clean_pdf_file(fpath)
-    mime_type = magic.from_file(fpath, mime=True)
+    with prepared_document(fpath) as (path, mime_type):
+        return read_document_body(path, mime_type, keep_layout)
 
+
+def read_document_body(path, mime_type, keep_layout=False):
+    """Read text from a prepared document."""
     if mime_type == "text/plain":
-        with open(fpath, "r") as f:
-            textbody = f.readlines()
-    elif mime_type == "application/pdf":
-        textbody = convert_PDF_to_plaintext(fpath, keep_layout)
-    else:
-        raise UnknownDocumentTypeError(mime_type)
-
-    return textbody
+        with open(path, "r") as f:
+            return f.readlines()
+    if mime_type == "application/pdf":
+        return convert_PDF_to_plaintext(path, keep_layout)
+    raise UnknownDocumentTypeError(mime_type)
 
 
 def parse_references(
